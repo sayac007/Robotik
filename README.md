@@ -125,6 +125,44 @@ Alle Grenzen stehen an **einer** Stelle (`config/limits.yaml`) und gelten für S
 
 Für den Junior: Die Simulation ist der „Probe-Roboter im Computer“. Dort darf alles schiefgehen, der echte Roboter macht nur, was der Probe-Roboter schon geschafft hat.
 
+### Experimentierfeld: verrückte Aufgaben
+
+Die Simulation ist auch ein Spielplatz. Hier probieren wir Dinge aus, die der Hersteller nie vorgesehen hat, und lassen uns von der Physik sagen, ob sie gehen. Ein begründetes „Nein“ ist dabei ein vollwertiges Ergebnis.
+
+| Experiment | Physikalische Frage | Erste Einschätzung |
+|---|---|---|
+| Springen aus dem Stand | Kann der Arm genug Impuls erzeugen, um das Fahrwerk abheben zu lassen? | Unwahrscheinlich: Arm ist leicht im Vergleich zum Fahrwerk, Servos zu schwach. Gut als Rechenübung (Impuls, Kraft, Masse) |
+| Sprung über eine Rampe | Welche Rampe, welches Tempo, welche Flughöhe, wie hart die Landung? | Machbar, aber Landestoß ist das Risiko für Arm und Räder. Nur mit Weichmatte und kleiner Höhe |
+| Stütze mit dem Arm | Kann sich der Roboter mit dem Arm am Boden abstützen und die Vorderräder anheben („Wheelie“)? | Grenzfall: Servo-Drehmoment im Schultergelenk entscheidet |
+| Drift und Pirouetten | Wie schnell darf er sich drehen, bevor er rutscht oder kippt? | Machbar, Grenze aus Reibung und Schwerpunkt |
+| Rampe hochfahren | Maximaler Steigungswinkel ohne Durchrutschen oder Kippen, mit und ohne Last im Greifer | Machbar, gute Übung für Reibung und Schwerpunkt |
+| Haus aus Bauklötzen | Wie genau muss der Arm greifen und ablegen, damit ein Turm/eine Wand stehen bleibt? | Einfache Türme und Wände realistisch, Dach schwierig |
+| Bauen mit Rampe | Roboter fährt selbst eine Rampe hoch, um höhere Etagen zu erreichen | Kombiniert Rampenlimit, Kippsicherheit mit Last und Ablagegenauigkeit. Das anspruchsvollste Experiment |
+| Hindernisparcours | Optimale Bahn durch Engstellen mit Mecanum-Seitwärtsfahrt | Machbar, gut für Optimierung |
+
+#### Schadensmodell
+
+Für Stunts reichen die normalen Betriebsgrenzen nicht. Zusätzlich wird in `config/limits.yaml` festgelegt, was der Roboter **aushält**, nicht nur was er im Alltag darf:
+
+- maximale Stoßbeschleunigung am Chassis (Landung, Aufprall)
+- maximale Fallhöhe je Untergrund (Parkett, Teppich, Weichmatte)
+- maximales Drehmoment pro Servo über Dauer (Überlast, Blockieren)
+- maximale Kontaktkraft am Greifer und an den Armgliedern
+- Kipp- und Überschlagsgrenze
+
+Ein Experiment gilt in der Simulation nur dann als „bestanden“, wenn es **mit Reserve** unter allen Schadensgrenzen bleibt, auch bei gestreuten Werten.
+
+#### Regeln für Stunts
+
+1. Jeder Stunt läuft zuerst nur in der Simulation.
+2. Stöße und Landungen bildet jeder Simulator nur ungenau ab. Simulationsergebnisse für Stunts sind deshalb Richtwerte, keine Freigabe.
+3. Am echten Roboter nur mit deutlich größerer Reserve als in der Simulation, auf Weichmatte, mit kleiner Höhe beginnend und mit Not-Stopp in Reichweite.
+4. Was in der Simulation knapp ist, wird am echten Roboter nicht probiert.
+
+#### Ausbau: Lernen in der Simulation
+
+Für Stunts ist bestärkendes Lernen (Reinforcement Learning) in der Simulation der natürliche nächste Schritt: Der Probe-Roboter probiert tausende Varianten, die Belohnung bestraft jede Verletzung der Schadensgrenzen. Training auf dem OMEN (GPU-beschleunigte MuJoCo-Varianten laufen unter Linux bzw. WSL2).
+
 ---
 
 ## Modelle
@@ -187,6 +225,8 @@ Zwei bis drei Einheiten pro Woche, je 20–30 Minuten. Jede Einheit verändert g
 - [ ] M6: Abschlussmission „Hausschuh bringen“ mit programmiertem Greifen
 - [ ] M7: MCP-Demonstration mit Claude
 - [ ] M8: Teleoperation, Datensatz, ACT-Training, Vergleich mit Basislinie
+- [ ] M9: Experimentierfeld: Schadensmodell, erste Stunts und Bauklotz-Haus in der Simulation
+- [ ] M10: Ausgewählte Experimente mit großer Reserve am echten Roboter
 
 ---
 
