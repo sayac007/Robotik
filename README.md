@@ -47,6 +47,10 @@ Bewusst **kein** Ziel: komplettes Zimmeraufräumen. Das schafft kein Hobby-Robot
 │   ├─ api/        Netzwerkschnittstelle für Laptop, Gamepad, Notebooks    │
 │   └─ mcp/        optional: MCP-Server für LLM-Demonstration              │
 └──────────────────────────────────────────────────────────────────────────┘
+
+Gemeinsam genutzt von Simulation und echtem Roboter:
+  config/limits.yaml   Sicherheitsparameter mit Herstellerwert, Toleranz, Quelle
+  sim/                 Physikmodell und 3D-Simulation (läuft auf dem OMEN)
 ```
 
 ### Grundsätze
@@ -55,6 +59,71 @@ Bewusst **kein** Ziel: komplettes Zimmeraufräumen. Das schafft kein Hobby-Robot
 2. **Reflexe lokal, Planung darf langsam sein.** Anhalten und Ausweichen laufen auf dem Pi. Alles über das Netzwerk ist Planung.
 3. **Jede Schicht testbar.** Hardware hinter einer Schnittstelle, damit Skills und Logik auch mit einem Mock getestet werden können.
 4. **Erst fest programmiert, dann gelernt.** Jede gelernte Fähigkeit wird gegen eine programmierte Basislinie verglichen.
+5. **Erst simuliert, dann echt.** Jede Aufgabe wird zuerst im 3D-Physikmodell durchgespielt. Der echte Roboter bekommt nur Parameter, die in der Simulation innerhalb aller Sicherheitsgrenzen geblieben sind.
+
+---
+
+## Physikmodell und Simulation
+
+Ein Physikmodell des Roboters in Python bildet Mechanik und Antriebe ab, **ohne die Elektronik**. Es dient dazu, Sicherheitsgrenzen festzulegen und für jede Aufgabe optimale Parameter zu berechnen, bevor der echte Roboter sich bewegt.
+
+### Umfang des Modells
+
+| Teil | Modelliert | Nicht modelliert |
+|---|---|---|
+| Fahrwerk | Geometrie, Masse, Schwerpunkt, Mecanum-Kinematik, Reibung, Schlupf | Motortreiber, PWM |
+| Radantriebe | Getriebemotoren als Aktoren: max. Drehzahl, Beschleunigung, Drehmoment | Strom, Spannung, Wärme |
+| Arm | 5 Gelenke + Greifer, Gelenkgrenzen, Servo-Geschwindigkeit, Drehmoment, Totzone | Servo-Elektronik, Busprotokoll |
+| Objekte | Hausschuh, Klötze, Kiste: Form, Masse, Reibung | Verformung im Detail (Hausschuh nur grob als weicher Körper) |
+| Umgebung | Boden (Teppich/Parkett), Wände, Hindernisse | Licht, Kamerarauschen (später für Vision) |
+
+Hinweis: Die Räder des MasterPi werden laut Hersteller von Getriebemotoren angetrieben, nicht von Servos. Servos sitzen im Arm. Das Modell behandelt beide als Aktoren mit Grenzen.
+
+### Werkzeuge
+
+- **Simulator:** MuJoCo (Python-Bindings) als erste Wahl, PyBullet als Alternative
+- **Robotermodell:** MJCF/URDF aus Herstellermaßen und CAD-Dateien, ergänzt durch eigene Messungen (Masse, Schwerpunkt, Armlängen)
+- **Optimierung:** Optuna oder einfache Gittersuche über die Aufgabenparameter
+- **Rechner:** OMEN (die Simulation läuft nicht auf dem Pi)
+
+### Sicherheitsparameter und Toleranzen
+
+Alle Grenzen stehen an **einer** Stelle (`config/limits.yaml`) und gelten für Simulation und echten Roboter gleichermaßen. Für jeden Parameter wird festgehalten:
+
+- **Herstellerwert** (Datenblatt, Hiwonder-Doku)
+- **eigene Messung** am echten Roboter
+- **Betriebsgrenze** = der kleinere der beiden Werte × Sicherheitsfaktor
+- **Toleranz**: erlaubte Abweichung zwischen Simulation und Messung, bevor die Simulation als unzuverlässig gilt
+- **Quelle** und Datum
+
+| Parameter | Herstellerwert | Messung | Sicherheitsfaktor | Betriebsgrenze | Toleranz Sim ↔ Real |
+|---|---|---|---|---|---|
+| Fahrgeschwindigkeit linear | TBD | TBD | 0,5 | TBD | ±10 % |
+| Drehgeschwindigkeit | TBD | TBD | 0,5 | TBD | ±10 % |
+| Beschleunigung / Bremsweg | TBD | TBD | 0,5 | TBD | ±2 cm Bremsweg |
+| Mindestabstand zu Hindernissen | – | – | – | TBD | – |
+| Gelenkwinkel je Armgelenk | TBD | TBD | Rand 5° | TBD | ±2° |
+| Gelenkgeschwindigkeit | TBD | TBD | 0,5 | TBD | ±10 % |
+| Servo-Drehmoment | TBD | – | 0,6 | TBD | – |
+| Greifkraft / Schließwinkel | TBD | TBD | 0,5 | TBD | ±3° |
+| Nutzlast des Arms | TBD | TBD | 0,5 | TBD | – |
+| Kippsicherheit (Schwerpunkt bei ausgestrecktem Arm mit Last) | – | TBD | Reserve 30 % | TBD | – |
+| Akkuspannung minimal | TBD | – | +5 % | TBD | – |
+| Dauerbetrieb | ca. 60 min | TBD | 0,8 | TBD | – |
+| Watchdog (Verbindungsverlust → Stopp) | – | – | – | TBD ms | – |
+
+`TBD` wird aus den Herstellerangaben und den ersten Messungen gefüllt. Ohne ausgefüllten Wert ist die zugehörige Bewegung gesperrt.
+
+### Ablauf für jede Aufgabe
+
+1. **Aufgabe beschreiben**, z. B. „Hausschuh 1 m vor dem Roboter greifen und zum Startpunkt bringen“.
+2. **In 3D modellieren**: Szene mit Roboter, Objekt und Boden aufbauen.
+3. **Parameter optimieren**: Fahrweg, Geschwindigkeit, Anfahrwinkel, Armposen, Greifkraft. Ziel ist Erfolgsquote und Zeit, unter der harten Nebenbedingung, dass keine Sicherheitsgrenze verletzt wird.
+4. **Robustheit prüfen**: dieselbe Aufgabe mit gestreuten Werten (Reibung, Objektlage, Masse, ±Toleranz) wiederholen. Nur Parameter übernehmen, die auch dort sicher bleiben.
+5. **Am echten Roboter ausführen**, zuerst mit reduzierter Geschwindigkeit, dabei messen und protokollieren.
+6. **Abgleich**: Abweichung Simulation ↔ Realität gegen die Toleranzen prüfen. Liegt sie außerhalb, wird zuerst das Modell korrigiert, nicht die Grenze aufgeweicht.
+
+Für den Junior: Die Simulation ist der „Probe-Roboter im Computer“. Dort darf alles schiefgehen, der echte Roboter macht nur, was der Probe-Roboter schon geschafft hat.
 
 ---
 
@@ -110,7 +179,9 @@ Zwei bis drei Einheiten pro Woche, je 20–30 Minuten. Jede Einheit verändert g
 - [ ] M0: Hardware geliefert, Pi im WLAN erreichbar, Hiwonder-Demo läuft
 - [ ] M1: Roboter gebaut, kalibriert, alle Achsen bewegen sich
 - [ ] M2: Paket `robotik` mit `hardware/` und `safety/`, Tests mit Mock
-- [ ] M3: `skills/` (fahren, Arm-Posen, greifen) und `api/` für Fernsteuerung vom Laptop
+- [ ] M2a: Herstellerangaben gesammelt, Roboter vermessen, `config/limits.yaml` vollständig
+- [ ] M2b: Physikmodell (MJCF/URDF) in MuJoCo, Fahrwerk und Arm validiert gegen Messungen
+- [ ] M3: `skills/` (fahren, Arm-Posen, greifen) und `api/` für Fernsteuerung vom Laptop, jede Fähigkeit vorher in der Simulation optimiert
 - [ ] M4: YOLOE-Hausschuh-Erkennung auf dem Pi (ohne eigenes Training)
 - [ ] M5: Datenkreislauf und erstes eigenes Modell (YOLO26n)
 - [ ] M6: Abschlussmission „Hausschuh bringen“ mit programmiertem Greifen
@@ -123,6 +194,8 @@ Zwei bis drei Einheiten pro Woche, je 20–30 Minuten. Jede Einheit verändert g
 
 - Hiwonder-SDK: Schnittstellen für Mecanum und Arm im Detail prüfen
 - Not-Stopp: Hardware-Taster zusätzlich zur Software-Grenze?
+- CAD-Dateien (STL/STEP) des MasterPi bei Hiwonder anfragen, sonst Modell aus eigenen Messungen
+- Hausschuh in der Simulation: starrer Körper als Näherung oder weicher Körper?
 - MasterPi wird von LeRobot nicht unterstützt: eigene Roboterklasse nötig
 - ACT-Inferenz auf dem OMEN mit Streaming oder reduziert auf dem Pi?
 
